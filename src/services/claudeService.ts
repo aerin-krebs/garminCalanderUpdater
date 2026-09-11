@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { TrainingEvent, TargetEvent, WeekFeedback } from '../types';
+import type { TrainingEvent, TargetEvent } from '../types';
 import { parseCSVString } from '../utils/csvUtils';
 
 export class ClaudeService {
@@ -15,9 +15,9 @@ export class ClaudeService {
   async generateUpdatedSchedule(
     targetEvent: TargetEvent,
     pastSchedule: TrainingEvent[],
-    weekFeedback: WeekFeedback
+    healthMetrics?: any
   ): Promise<TrainingEvent[]> {
-    const prompt = this.buildPrompt(targetEvent, pastSchedule, weekFeedback);
+    const prompt = this.buildPrompt(targetEvent, pastSchedule, healthMetrics);
 
     const message = await this.client.messages.create({
       model: 'claude-3-5-sonnet-20241022',
@@ -51,13 +51,24 @@ export class ClaudeService {
   private buildPrompt(
     targetEvent: TargetEvent,
     pastSchedule: TrainingEvent[],
-    weekFeedback: WeekFeedback
+    healthMetrics?: any
   ): string {
     const pastScheduleText = pastSchedule
-      .map((e) => `${e.date}: ${e.activity} - ${e.duration || ''} ${e.distance || ''}`)
+      .map((e) => {
+        const hrInfo = e.garminData?.averageHR ? ` (Avg HR: ${e.garminData.averageHR} bpm)` : '';
+        return `${e.date}: ${e.activity} - ${e.duration || ''} ${e.distance || ''}${hrInfo}`;
+      })
       .join('\n');
 
-    return `You are an expert running coach. I need you to create an updated training schedule based on the following information:
+    const metricsText = healthMetrics ? `
+HEALTH METRICS:
+- Training Readiness: ${healthMetrics.trainingReadiness || 'N/A'}/100
+- Resting HR: ${healthMetrics.restingHR || 'N/A'} bpm
+- HRV: ${healthMetrics.hrv || 'N/A'}
+- Sleep Score: ${healthMetrics.sleepScore || 'N/A'}/100
+` : '';
+
+    return `You are an expert running coach with access to detailed physiological training data. I need you to create an optimized training schedule based on the following information:
 
 TARGET EVENT:
 - Event: ${targetEvent.name}
@@ -65,11 +76,9 @@ TARGET EVENT:
 - Type: ${targetEvent.type}
 - Distance: ${targetEvent.distance || 'Not specified'}
 
-PAST TRAINING SCHEDULE:
+PAST TRAINING HISTORY (${pastSchedule.length} activities):
 ${pastScheduleText}
-
-LAST WEEK'S FEEDBACK:
-${weekFeedback.feedback}
+${metricsText}
 
 Please create a comprehensive training schedule from today until the target event date. The schedule should:
 1. Build appropriately towards the target event

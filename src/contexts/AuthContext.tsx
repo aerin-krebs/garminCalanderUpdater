@@ -13,6 +13,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authState, setAuthState] = useState<AuthState>({
     claudeApiKey: localStorage.getItem('claudeApiKey'),
     googleAccessToken: localStorage.getItem('googleAccessToken'),
+    isGarminAuthenticated: localStorage.getItem('garminAuthenticated') === 'true',
     isClaudeAuthenticated: !!localStorage.getItem('claudeApiKey'),
     isGoogleAuthenticated: !!localStorage.getItem('googleAccessToken'),
   });
@@ -38,9 +39,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = () => {
     localStorage.removeItem('claudeApiKey');
     localStorage.removeItem('googleAccessToken');
+    localStorage.removeItem('garminAuthenticated');
     setAuthState({
       claudeApiKey: null,
       googleAccessToken: null,
+      isGarminAuthenticated: false,
       isClaudeAuthenticated: false,
       isGoogleAuthenticated: false,
     });

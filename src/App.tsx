@@ -1,41 +1,54 @@
 import { useState } from 'react';
 import { ClaudeAuth } from './components/ClaudeAuth';
 import { GoogleAuth } from './components/GoogleAuth';
-import { FileUpload } from './components/FileUpload';
+import { GarminConnect } from './components/GarminConnect';
+import { GarminDataFetcher } from './components/GarminDataFetcher';
 import { useAuth } from './contexts/AuthContext';
-import type { TrainingEvent, TargetEvent, WeekFeedback } from './types';
+import type { TrainingEvent, TargetEvent } from './types';
 import { ClaudeService } from './services/claudeService';
 import { GoogleCalendarService } from './services/googleCalendarService';
 import { generateCSV, downloadCSV } from './utils/csvUtils';
 import './App.css';
 
 function App() {
-  const { isClaudeAuthenticated, isGoogleAuthenticated, claudeApiKey, googleAccessToken, logout } = useAuth();
+  const { isClaudeAuthenticated, isGoogleAuthenticated, claudeApiKey, googleAccessToken } = useAuth();
 
   const [targetEvent, setTargetEvent] = useState<TargetEvent | null>(null);
   const [pastSchedule, setPastSchedule] = useState<TrainingEvent[]>([]);
-  const [weekFeedback, setWeekFeedback] = useState<WeekFeedback | null>(null);
+  const [healthMetrics, setHealthMetrics] = useState<any>(null);
   const [updatedSchedule, setUpdatedSchedule] = useState<TrainingEvent[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [status, setStatus] = useState<string>('');
   const [error, setError] = useState<string>('');
+  const [garminAuthenticated, setGarminAuthenticated] = useState(false);
 
-  const canGenerate = targetEvent && pastSchedule.length > 0 && weekFeedback;
+  const canGenerate = targetEvent && pastSchedule.length > 0 && isClaudeAuthenticated;
   const canSync = updatedSchedule.length > 0 && isGoogleAuthenticated;
 
+  const handleGarminDataFetched = (data: {
+    pastSchedule: TrainingEvent[];
+    targetEvent: TargetEvent | null;
+    healthMetrics: any;
+  }) => {
+    setPastSchedule(data.pastSchedule);
+    setTargetEvent(data.targetEvent);
+    setHealthMetrics(data.healthMetrics);
+    setStatus(`Loaded ${data.pastSchedule.length} activities from Garmin`);
+  };
+
   const handleGenerateSchedule = async () => {
-    if (!canGenerate || !claudeApiKey) return;
+    if (!canGenerate || !claudeApiKey || !targetEvent) return;
 
     setIsProcessing(true);
     setError('');
-    setStatus('Generating updated training schedule with Claude...');
+    setStatus('Generating optimized training schedule with Claude AI...');
 
     try {
       const claudeService = new ClaudeService(claudeApiKey);
       const schedule = await claudeService.generateUpdatedSchedule(
-        targetEvent!,
+        targetEvent,
         pastSchedule,
-        weekFeedback!
+        healthMetrics
       );
 
       setUpdatedSchedule(schedule);
@@ -84,97 +97,118 @@ function App() {
       <header className="app-header">
         <h1>AI Training Schedule Manager</h1>
         <p className="subtitle">
-          Upload your training data, let Claude optimize your schedule, and sync to Google Calendar
+          Connect Garmin, generate AI-optimized schedules, and sync to Google Calendar
         </p>
       </header>
 
       <main className="app-main">
-        {/* Authentication Section */}
+        {/* Step 1: Authentication */}
         <section className="section auth-section">
-          <h2>Step 1: Authentication</h2>
+          <h2>Step 1: Connect Your Accounts</h2>
           <div className="auth-container">
+            {!garminAuthenticated ? (
+              <GarminConnect onAuthenticated={() => setGarminAuthenticated(true)} />
+            ) : (
+              <div className="auth-card authenticated">
+                <h3>⌚ Garmin Connect</h3>
+                <p className="status-text">✓ Connected</p>
+              </div>
+            )}
             <ClaudeAuth />
             <GoogleAuth />
           </div>
-          {(isClaudeAuthenticated || isGoogleAuthenticated) && (
-            <button onClick={logout} className="logout-button">
-              Logout
-            </button>
-          )}
         </section>
 
-        {/* File Upload Section */}
-        {isClaudeAuthenticated && (
+        {/* Step 2: Fetch Training Data */}
+        {garminAuthenticated && (
           <section className="section upload-section">
-            <h2>Step 2: Upload Training Data</h2>
-            <div className="upload-container">
-              <FileUpload
-                type="target"
-                onTargetEventParsed={setTargetEvent}
-              />
-              <FileUpload
-                type="schedule"
-                onPastScheduleParsed={setPastSchedule}
-              />
-              <FileUpload
-                type="feedback"
-                onWeekFeedbackParsed={setWeekFeedback}
-              />
-            </div>
+            <h2>Step 2: Load Your Training Data</h2>
+            <GarminDataFetcher onDataFetched={handleGarminDataFetched} />
 
-            <div className="data-summary">
-              {targetEvent && (
-                <div className="summary-item">
-                  ✓ Target Event: {targetEvent.name} ({targetEvent.date})
+            {pastSchedule.length > 0 && targetEvent && (
+              <div className="data-summary">
+                <h3>Training Data Loaded</h3>
+                <div className="summary-grid">
+                  <div className="summary-item">
+                    <span className="label">Target Event:</span>
+                    <span className="value">{targetEvent.name} ({targetEvent.date})</span>
+                  </div>
+                  <div className="summary-item">
+                    <span className="label">Activities Loaded:</span>
+                    <span className="value">{pastSchedule.length}</span>
+                  </div>
+                  <div className="summary-item">
+                    <span className="label">Total Distance:</span>
+                    <span className="value">
+                      {pastSchedule.reduce((sum, e) => {
+                        const miles = parseFloat(e.distance?.split(' ')[0] || '0');
+                        return sum + miles;
+                      }, 0).toFixed(1)} miles
+                    </span>
+                  </div>
+                  {healthMetrics?.trainingReadiness && (
+                    <div className="summary-item">
+                      <span className="label">Training Readiness:</span>
+                      <span className="value">{healthMetrics.trainingReadiness}/100</span>
+                    </div>
+                  )}
                 </div>
-              )}
-              {pastSchedule.length > 0 && (
-                <div className="summary-item">
-                  ✓ Past Schedule: {pastSchedule.length} activities loaded
+
+                <div className="schedule-preview">
+                  <h4>Recent Activities</h4>
+                  <div className="schedule-list">
+                    {pastSchedule.slice(0, 5).map((event, idx) => (
+                      <div key={idx} className="schedule-item">
+                        <span className="date">{event.date}</span>
+                        <span className="activity">{event.activity}</span>
+                        <span className="details">
+                          {event.duration} {event.distance && `• ${event.distance}`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              )}
-              {weekFeedback && (
-                <div className="summary-item">
-                  ✓ Week Feedback: Loaded
-                </div>
-              )}
-            </div>
+              </div>
+            )}
           </section>
         )}
 
-        {/* Generate Schedule Section */}
-        {isClaudeAuthenticated && canGenerate && (
+        {/* Step 3: Generate Schedule */}
+        {canGenerate && (
           <section className="section generate-section">
-            <h2>Step 3: Generate Updated Schedule</h2>
+            <h2>Step 3: Generate AI-Optimized Schedule</h2>
             <button
               onClick={handleGenerateSchedule}
               disabled={isProcessing}
               className="primary-button"
             >
-              {isProcessing ? 'Generating...' : 'Generate Schedule with Claude'}
+              {isProcessing ? 'Generating with Claude AI...' : 'Generate Training Schedule'}
             </button>
           </section>
         )}
 
-        {/* Results Section */}
+        {/* Step 4: Review & Sync */}
         {updatedSchedule.length > 0 && (
           <section className="section results-section">
-            <h2>Step 4: Review & Sync</h2>
+            <h2>Step 4: Review & Sync to Calendar</h2>
             <div className="schedule-preview">
-              <h3>Updated Training Schedule ({updatedSchedule.length} events)</h3>
+              <h3>Your Optimized Training Schedule ({updatedSchedule.length} events)</h3>
               <div className="schedule-list">
-                {updatedSchedule.slice(0, 5).map((event, idx) => (
+                {updatedSchedule.slice(0, 10).map((event, idx) => (
                   <div key={idx} className="schedule-item">
                     <span className="date">{event.date}</span>
                     <span className="activity">{event.activity}</span>
                     <span className="details">
                       {event.duration} {event.distance && `• ${event.distance}`}
                     </span>
+                    {event.notes && (
+                      <span className="notes">{event.notes}</span>
+                    )}
                   </div>
                 ))}
-                {updatedSchedule.length > 5 && (
+                {updatedSchedule.length > 10 && (
                   <p className="more-items">
-                    ...and {updatedSchedule.length - 5} more activities
+                    ...and {updatedSchedule.length - 10} more activities
                   </p>
                 )}
               </div>
@@ -203,9 +237,7 @@ function App() {
       </main>
 
       <footer className="app-footer">
-        <p>
-          Powered by Claude AI and Google Calendar API
-        </p>
+        <p>Powered by Garmin Connect, Claude AI, and Google Calendar API</p>
       </footer>
     </div>
   );
