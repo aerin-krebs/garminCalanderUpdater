@@ -1,4 +1,3 @@
-import { spawn, ChildProcess } from 'child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { GarminActivity, GarminHealthMetrics, MCPToolResult } from '../types/garmin.types';
@@ -6,7 +5,6 @@ import type { GarminActivity, GarminHealthMetrics, MCPToolResult } from '../type
 export class GarminMcpService {
   private client: Client | null = null;
   private transport: StdioClientTransport | null = null;
-  private serverProcess: ChildProcess | null = null;
   private isInitialized = false;
 
   async initialize(): Promise<void> {
@@ -18,30 +16,16 @@ export class GarminMcpService {
     try {
       console.log('Spawning Garmin MCP server...');
 
-      // Spawn the Python MCP server using uvx
-      this.serverProcess = spawn('uvx', [
-        '--python',
-        '3.12',
-        '--from',
-        'git+https://github.com/Taxuspt/garmin_mcp',
-        'garmin-mcp'
-      ], {
-        stdio: ['pipe', 'pipe', 'pipe']
-      });
-
-      // Log stderr for debugging
-      this.serverProcess.stderr?.on('data', (data) => {
-        console.error('MCP Server stderr:', data.toString());
-      });
-
-      this.serverProcess.on('error', (error) => {
-        console.error('Failed to start MCP server:', error);
-        throw error;
-      });
-
-      // Create transport
+      // Create transport - let it spawn the process
       this.transport = new StdioClientTransport({
-        command: this.serverProcess,
+        command: 'uvx',
+        args: [
+          '--python',
+          '3.12',
+          '--from',
+          'git+https://github.com/Taxuspt/garmin_mcp',
+          'garmin-mcp'
+        ]
       });
 
       // Create client
@@ -192,11 +176,10 @@ export class GarminMcpService {
       this.client.close();
       this.client = null;
     }
-    if (this.serverProcess) {
-      this.serverProcess.kill();
-      this.serverProcess = null;
+    if (this.transport) {
+      this.transport.close();
+      this.transport = null;
     }
-    this.transport = null;
     this.isInitialized = false;
   }
 }
